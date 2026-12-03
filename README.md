@@ -1,8 +1,10 @@
 # Azure AI Search & OpenAI: Zero-Trust RAG Networking
 
+[![Terraform Registry](https://img.shields.io/badge/registry-dwoitzik%2Fopenai--rag-844FBA?logo=terraform)](https://registry.terraform.io/modules/dwoitzik/openai-rag/azurerm/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 [![CI](https://github.com/dwoitzik/terraform-azurerm-openai-rag/actions/workflows/tf-linter.yml/badge.svg)](https://github.com/dwoitzik/terraform-azurerm-openai-rag/actions/workflows/tf-linter.yml)
 
-> **Status: v0.1.0 (pre-1.0).** CI runs `terraform fmt`, `validate`, and `tflint` on every push, but this has never been through `terraform plan`/`apply` against a real Azure subscription. That proves syntax, not that it works. Reaching 1.0 needs a real plan-and-apply pass, which needs the operator (an Azure subscription, credentials, and someone watching the apply).
+> **Status: pre-1.0.** CI runs `terraform fmt`, `validate`, and `tflint` on every push, but this has never been through `terraform plan`/`apply` against a real Azure subscription. That proves syntax, not that it works. Reaching 1.0 needs a real plan-and-apply pass, which needs the operator (an Azure subscription, credentials, and someone watching the apply).
 
 Infrastructure-as-Code for wiring up Azure AI Search and Azure OpenAI for Retrieval-Augmented Generation (RAG) workloads without exposing either service to the public internet or relying on API keys.
 
@@ -39,28 +41,26 @@ Both services sit behind Private Endpoints on a dedicated subnet, with matching 
 
 ## Usage
 
-**1. Clone the repository**
-
-```bash
-git clone https://github.com/dwoitzik/terraform-azurerm-openai-rag.git
-cd terraform-azurerm-openai-rag/terraform
-```
-
-**2. Configure your variables**
-
-```bash
-cp terraform.tfvars.example terraform.tfvars
-```
+The module lives at the repository root and is published on the [Terraform Registry](https://registry.terraform.io/modules/dwoitzik/openai-rag/azurerm/latest). It does not configure the `azurerm` provider itself, so the caller supplies the provider block:
 
 ```hcl
-location             = "westeurope"
-resource_group_name  = "rg-rag-blueprint"
-openai_account_name  = "oai-rag-prod-001"   # must be globally unique
-search_service_name  = "srch-rag-prod-001"  # must be globally unique
-search_replica_count = 3                    # 3+ recommended for SLA; 1 for dev/test
+provider "azurerm" {
+  features {}
+}
+
+module "openai_rag" {
+  source  = "dwoitzik/openai-rag/azurerm"
+  version = "~> 0.2"
+
+  location             = "westeurope"
+  resource_group_name  = "rg-rag-blueprint"
+  openai_account_name  = "oai-rag-prod-001"   # must be globally unique
+  search_service_name  = "srch-rag-prod-001"  # must be globally unique
+  search_replica_count = 3                    # 3+ recommended for SLA; 1 for dev/test
+}
 ```
 
-**3. Deploy**
+Then deploy:
 
 ```bash
 terraform init
@@ -68,28 +68,86 @@ terraform plan
 terraform apply
 ```
 
+A complete, runnable configuration is in [`examples/basic`](examples/basic).
+
 Since both services are VNet-isolated, you'll need a client inside the VNet (a jumpbox, VPN, or peered network) to actually query them after deploying. That's the point.
+
+## Upgrading from 0.1.x
+
+- The module moved from the `terraform/` subdirectory to the repository root. Drop the `//terraform` suffix from `source` (for example `git::https://github.com/dwoitzik/terraform-azurerm-openai-rag.git//terraform?ref=v0.1.0` becomes `dwoitzik/openai-rag/azurerm` with `version = "~> 0.2"`).
+- The module no longer contains a `provider "azurerm"` block. Callers configure the provider themselves, as in the example above. Provider configuration inside a reusable module prevents `count`, `for_each` and `depends_on` on the module call.
+- `terraform.tfvars.example` was removed; its values now live in [`examples/basic/main.tf`](examples/basic/main.tf).
+- Resource addresses, inputs and outputs are unchanged, so no `moved` blocks or state operations are needed.
 
 ## Repository Structure
 
 ```text
 .
 ├── main.tf                  # VNet, Private DNS, OpenAI, AI Search, Private Endpoints, RBAC
-├── providers.tf             # AzureRM Provider setup
 ├── variables.tf             # Input variable definitions
 ├── outputs.tf               # Private endpoint IPs & RBAC assignment ID
-├── terraform.tfvars.example # Example configuration
+├── versions.tf              # Terraform and provider version constraints
+├── examples/
+│   └── basic/               # Minimal runnable example with provider configuration
 └── README.md
 ```
 
-## Outputs
+## Reference
 
-| Output | Description |
-|--------|-------------|
-| `vnet_name` | The name of the created Virtual Network |
-| `openai_private_endpoint_ip` | Internal IP of the Azure OpenAI Private Endpoint |
-| `search_private_endpoint_ip` | Internal IP of the Azure AI Search Private Endpoint |
-| `rbac_assignment_id` | The RBAC role assignment granting Search access to OpenAI |
+Generated with [terraform-docs](https://terraform-docs.io) from `.terraform-docs.yml`.
+
+<!-- BEGIN_TF_DOCS -->
+### Requirements
+
+| Name | Version |
+| ---- | ------- |
+| terraform | >= 1.5.0 |
+| azurerm | ~> 3.100 |
+
+### Providers
+
+| Name | Version |
+| ---- | ------- |
+| azurerm | ~> 3.100 |
+
+### Resources
+
+| Name | Type |
+| ---- | ---- |
+| [azurerm_cognitive_account.openai](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/cognitive_account) | resource |
+| [azurerm_network_security_group.endpoints_nsg](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_group) | resource |
+| [azurerm_private_dns_zone.openai_dns](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_dns_zone) | resource |
+| [azurerm_private_dns_zone.search_dns](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_dns_zone) | resource |
+| [azurerm_private_dns_zone_virtual_network_link.openai_vnet_link](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_dns_zone_virtual_network_link) | resource |
+| [azurerm_private_dns_zone_virtual_network_link.search_vnet_link](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_dns_zone_virtual_network_link) | resource |
+| [azurerm_private_endpoint.pe_openai](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_endpoint) | resource |
+| [azurerm_private_endpoint.pe_search](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_endpoint) | resource |
+| [azurerm_resource_group.rg](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/resource_group) | resource |
+| [azurerm_role_assignment.search_to_openai](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
+| [azurerm_search_service.search](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/search_service) | resource |
+| [azurerm_subnet.endpoints](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet) | resource |
+| [azurerm_subnet_network_security_group_association.endpoints_nsg](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet_network_security_group_association) | resource |
+| [azurerm_virtual_network.vnet](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/virtual_network) | resource |
+
+### Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| location | Azure Region for all resources (e.g., westeurope) | `string` | `"westeurope"` | no |
+| openai\_account\_name | Globally unique name for the Azure OpenAI Cognitive Services Account | `string` | `"oai-rag-prod-dw-1337"` | no |
+| resource\_group\_name | Name of the resource group | `string` | `"rg-rag-blueprint"` | no |
+| search\_replica\_count | Number of AI Search replicas. Minimum 3 recommended for SLA on index updates and queries (CKV\_AZURE\_208/209). Set to 1 for dev/test. | `number` | `3` | no |
+| search\_service\_name | Globally unique name for the Azure AI Search Service | `string` | `"srch-rag-prod-dw-1337"` | no |
+
+### Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| openai\_private\_endpoint\_ip | The internal IP address of the Azure OpenAI instance |
+| rbac\_assignment\_id | The ID of the Role Assignment granting Search access to OpenAI |
+| search\_private\_endpoint\_ip | The internal IP address of the Azure AI Search instance |
+| vnet\_name | The name of the injected Virtual Network |
+<!-- END_TF_DOCS -->
 
 ## Known Limitations
 
