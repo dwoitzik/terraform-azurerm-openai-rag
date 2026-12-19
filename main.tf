@@ -165,3 +165,46 @@ resource "azurerm_role_assignment" "search_to_openai" {
   role_definition_name = "Cognitive Services OpenAI User"
   principal_id         = azurerm_search_service.search.identity[0].principal_id
 }
+
+# ==========================================
+# 6. Logging (opt-in)
+# ==========================================
+
+# Azure collects resource logs only once a diagnostic setting routes them
+# somewhere. Without var.log_analytics_workspace_id neither service keeps a
+# record of who called it.
+resource "azurerm_monitor_diagnostic_setting" "openai" {
+  count = var.log_analytics_workspace_id == null ? 0 : 1
+
+  name                       = "diag-openai"
+  target_resource_id         = azurerm_cognitive_account.openai.id
+  log_analytics_workspace_id = var.log_analytics_workspace_id
+
+  enabled_log {
+    category = "Audit"
+  }
+
+  enabled_log {
+    category = "RequestResponse"
+  }
+
+  metric {
+    category = "AllMetrics"
+  }
+}
+
+resource "azurerm_monitor_diagnostic_setting" "search" {
+  count = var.log_analytics_workspace_id == null ? 0 : 1
+
+  name                       = "diag-search"
+  target_resource_id         = azurerm_search_service.search.id
+  log_analytics_workspace_id = var.log_analytics_workspace_id
+
+  enabled_log {
+    category = "OperationLogs"
+  }
+
+  metric {
+    category = "AllMetrics"
+  }
+}

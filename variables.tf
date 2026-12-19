@@ -31,3 +31,9 @@ variable "search_replica_count" {
   type        = number
   default     = 3
 }
+
+variable "log_analytics_workspace_id" {
+  description = "Resource ID of a Log Analytics workspace. When set, the module sends the Azure OpenAI logs (Audit, RequestResponse) and the AI Search OperationLogs to it. Default null: no diagnostic settings."
+  type        = string
+  default     = null
+}
