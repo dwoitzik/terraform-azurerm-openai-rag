@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 [![CI](https://github.com/dwoitzik/terraform-azurerm-openai-rag/actions/workflows/tf-linter.yml/badge.svg)](https://github.com/dwoitzik/terraform-azurerm-openai-rag/actions/workflows/tf-linter.yml)
 
-> **Status: pre-1.0.** CI runs `terraform fmt`, `validate`, and `tflint` on every push, but this has never been through `terraform plan`/`apply` against a real Azure subscription. That proves syntax, not that it works. Reaching 1.0 needs a real plan-and-apply pass, which needs the operator (an Azure subscription, credentials, and someone watching the apply).
+> **Status: pre-1.0.** CI runs `terraform fmt`, `validate`, `tflint` and Checkov on every push, but this has never been through `terraform plan`/`apply` against a real Azure subscription. That proves syntax, not that it works. Reaching 1.0 needs a real plan-and-apply pass, which needs the operator (an Azure subscription, credentials, and someone watching the apply).
 
 Infrastructure-as-Code for wiring up Azure AI Search and Azure OpenAI for Retrieval-Augmented Generation (RAG) workloads without exposing either service to the public internet or relying on API keys.
 
@@ -30,7 +30,8 @@ Both services sit behind Private Endpoints on a dedicated subnet, with matching 
 - **VNet-Isolated**: both services reachable only via Private Endpoint; `public_network_access_enabled = false` on both.
 - **Identity Chaining, No Keys**: AI Search authenticates to OpenAI via its own Managed Identity and an RBAC role assignment, not a shared access key.
 - **Automated Private DNS**: `privatelink.openai.azure.com` and `privatelink.search.windows.net` zones created and linked to the VNet, so name resolution just works.
-- **Deny-by-default NSG** on the Private Endpoints subnet.
+- **NSG on the Private Endpoints subnet** with an explicit deny for inbound internet traffic. Azure's default rules already drop that traffic; the rule documents the intent.
+- **Logging (opt-in)**: set `log_analytics_workspace_id` to send the OpenAI and AI Search resource logs to a workspace.
 - **Parametrized Inputs**: clean `variables.tf`, no hardcoded values.
 
 ## Prerequisites
@@ -50,7 +51,7 @@ provider "azurerm" {
 
 module "openai_rag" {
   source  = "dwoitzik/openai-rag/azurerm"
-  version = "~> 0.2"
+  version = "~> 0.3"
 
   location             = "westeurope"
   resource_group_name  = "rg-rag-blueprint"
@@ -71,6 +72,20 @@ terraform apply
 A complete, runnable configuration is in [`examples/basic`](examples/basic).
 
 Since both services are VNet-isolated, you'll need a client inside the VNet (a jumpbox, VPN, or peered network) to actually query them after deploying. That's the point.
+
+## Logging
+
+By default the module creates no diagnostic settings, so neither service keeps a record of who called it. With `log_analytics_workspace_id` set, it sends the Azure OpenAI categories `Audit` and `RequestResponse` and the AI Search category `OperationLogs` (plus metrics for both) to that workspace. The module does not create the workspace or any alerts.
+
+## Known limitations
+
+- "Zero trust" in the title means two things here and nothing more: both services are reachable only through private endpoints, and both have key-based authentication switched off. The NSG still admits all traffic from the `VirtualNetwork` service tag through Azure's default rule, and there are no outbound rules.
+- The VNet (`10.0.0.0/16`) and the endpoint subnet (`10.0.1.0/24`) are fixed in the code. The module creates its own VNet and cannot be dropped into an existing hub and spoke without changes.
+- The provider constraint is `azurerm ~> 3.100`. A migration to azurerm 4 is open.
+
+## Upgrading from 0.2.x
+
+0.3.0 adds the input `log_analytics_workspace_id`. Its default reproduces 0.2.x, so an existing deployment plans with no changes.
 
 ## Upgrading from 0.1.x
 
@@ -115,6 +130,8 @@ Generated with [terraform-docs](https://terraform-docs.io) from `.terraform-docs
 | Name | Type |
 | ---- | ---- |
 | [azurerm_cognitive_account.openai](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/cognitive_account) | resource |
+| [azurerm_monitor_diagnostic_setting.openai](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/monitor_diagnostic_setting) | resource |
+| [azurerm_monitor_diagnostic_setting.search](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/monitor_diagnostic_setting) | resource |
 | [azurerm_network_security_group.endpoints_nsg](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_group) | resource |
 | [azurerm_private_dns_zone.openai_dns](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_dns_zone) | resource |
 | [azurerm_private_dns_zone.search_dns](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/private_dns_zone) | resource |
@@ -134,6 +151,7 @@ Generated with [terraform-docs](https://terraform-docs.io) from `.terraform-docs
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | location | Azure Region for all resources (e.g., westeurope) | `string` | `"westeurope"` | no |
+| log\_analytics\_workspace\_id | Resource ID of a Log Analytics workspace. When set, the module sends the Azure OpenAI logs (Audit, RequestResponse) and the AI Search OperationLogs to it. Default null: no diagnostic settings. | `string` | `null` | no |
 | openai\_account\_name | Globally unique name for the Azure OpenAI Cognitive Services Account | `string` | `"oai-rag-prod-dw-1337"` | no |
 | resource\_group\_name | Name of the resource group | `string` | `"rg-rag-blueprint"` | no |
 | search\_replica\_count | Number of AI Search replicas. Minimum 3 recommended for SLA on index updates and queries (CKV\_AZURE\_208/209). Set to 1 for dev/test. | `number` | `3` | no |
